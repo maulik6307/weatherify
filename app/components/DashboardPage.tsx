@@ -140,6 +140,7 @@ const DashboardPage = () => {
             setWeatherData(data);
             setCurrentPage(1);
         } catch (err) {
+            console.log(err);
             setWeatherData([]);
         } finally {
             setLoading(false);
@@ -319,7 +320,7 @@ const DashboardPage = () => {
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        {paginatedData.map((row, index) => (
+                                        {paginatedData.map((row) => (
                                             <tr key={row.date} className={`border-b ${darkMode ? 'border-gray-700' : 'border-gray-200'} hover:${darkMode ? 'bg-gray-700' : 'bg-gray-50'} transition-colors`}>
                                                 <td className={`px-4 py-3 text-sm ${darkMode ? 'text-gray-200' : 'text-gray-900'}`}>{row.date}</td>
                                                 <td className={`px-4 py-3 text-sm ${darkMode ? 'text-red-400' : 'text-red-600'} font-medium`}>{row.maxTemp}</td>
