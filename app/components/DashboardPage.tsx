@@ -6,27 +6,9 @@ import { FormData, ValidationErrors, WeatherData } from '@/interface/dashboard.i
 import { Input } from './ui/Input';
 import { Button } from './ui/Button';
 import { Navbar } from './Navbar';
-
-const generateDummyData = (startDate: string, endDate: string): WeatherData[] => {
-    const start = new Date(startDate);
-    const end = new Date(endDate);
-    const data: WeatherData[] = [];
-
-    for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
-        const baseTemp = 20 + Math.sin((d.getTime() / (1000 * 60 * 60 * 24)) * 0.1) * 10;
-        data.push({
-            date: d.toISOString().split('T')[0],
-            maxTemp: Math.round((baseTemp + Math.random() * 10) * 10) / 10,
-            minTemp: Math.round((baseTemp - Math.random() * 8) * 10) / 10,
-            meanTemp: Math.round(baseTemp * 10) / 10,
-            maxApparentTemp: Math.round((baseTemp + Math.random() * 12) * 10) / 10,
-            minApparentTemp: Math.round((baseTemp - Math.random() * 10) * 10) / 10,
-            meanApparentTemp: Math.round((baseTemp + Math.random() * 2) * 10) / 10,
-        });
-    }
-
-    return data;
-};
+import { API_BASE_URL } from '@/utils/constant';
+import { toast } from 'sonner';
+import { DATE_RANGE_ERROR, END_DATE_ERROR, END_DATE_MUST_BE_AFTER_START_DATE_ERROR, LATITUDE_ERROR, LATITUDE_MUST_BE_ERROR, LONGITUDE_ERROR, LONGITUDE_MUST_BE_ERROR, START_DATE_ERROR } from '@/utils/validation.error';
 
 const DashboardPage = () => {
     const [darkMode, setDarkMode] = useState(false);
@@ -47,42 +29,121 @@ const DashboardPage = () => {
 
         const lat = parseFloat(formData.latitude);
         if (!formData.latitude) {
-            newErrors.latitude = 'Latitude is required';
+            newErrors.latitude = LATITUDE_ERROR;
+            toast.error(LATITUDE_ERROR);
         } else if (isNaN(lat) || lat < -90 || lat > 90) {
-            newErrors.latitude = 'Latitude must be between -90 and 90';
+            newErrors.latitude = LATITUDE_MUST_BE_ERROR;
+            toast.error(LATITUDE_MUST_BE_ERROR);
         }
 
         const lng = parseFloat(formData.longitude);
         if (!formData.longitude) {
-            newErrors.longitude = 'Longitude is required';
+            newErrors.longitude = LONGITUDE_ERROR;
+            toast.error(LONGITUDE_ERROR);
         } else if (isNaN(lng) || lng < -180 || lng > 180) {
-            newErrors.longitude = 'Longitude must be between -180 and 180';
+            newErrors.longitude = LONGITUDE_MUST_BE_ERROR;
+            toast.error(LONGITUDE_MUST_BE_ERROR);
         }
 
         if (!formData.startDate) {
-            newErrors.startDate = 'Start date is required';
+            newErrors.startDate = START_DATE_ERROR;
+            toast.error(START_DATE_ERROR);
         }
         if (!formData.endDate) {
-            newErrors.endDate = 'End date is required';
+            newErrors.endDate = END_DATE_ERROR;
+            toast.error(END_DATE_ERROR);
         }
         if (formData.startDate && formData.endDate && new Date(formData.startDate) > new Date(formData.endDate)) {
-            newErrors.endDate = 'End date must be after start date';
+            newErrors.endDate = END_DATE_MUST_BE_AFTER_START_DATE_ERROR;
+            toast.error(END_DATE_MUST_BE_AFTER_START_DATE_ERROR);
+        }
+
+        if (formData.startDate && formData.endDate) {
+            const start = new Date(formData.startDate);
+            const end = new Date(formData.endDate);
+            const diffTime = Math.abs(end.getTime() - start.getTime());
+            const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+            if (diffDays > 365) {
+                newErrors.endDate = DATE_RANGE_ERROR;
+                toast.error(DATE_RANGE_ERROR);
+            }
         }
 
         setErrors(newErrors);
         return Object.keys(newErrors).length === 0;
     };
 
+    const fetchWeatherData = async (): Promise<WeatherData[]> => {
+        const baseUrl = API_BASE_URL;
+        const params = new URLSearchParams({
+            latitude: formData.latitude,
+            longitude: formData.longitude,
+            start_date: formData.startDate,
+            end_date: formData.endDate,
+            daily: [
+                'temperature_2m_max',
+                'temperature_2m_min',
+                'apparent_temperature_max',
+                'apparent_temperature_min',
+                'precipitation_sum',
+                'sunshine_duration',
+                'wind_speed_10m_max'
+            ].join(','),
+            timezone: 'auto'
+        });
+
+        const response = await fetch(`${baseUrl}?${params}`);
+
+        if (!response.ok) {
+            const errorData = await response.json();
+            toast.error(errorData.reason || 'Failed to fetch weather data');
+        }
+
+        const data = await response.json();
+
+        if (data.error) {
+            throw new Error(data.reason || 'API returned an error');
+        }
+
+        const weatherDataArray: WeatherData[] = data.daily.time.map((date: string, index: number) => {
+            const maxTemp = data.daily.temperature_2m_max[index];
+            const minTemp = data.daily.temperature_2m_min[index];
+            const maxApparentTemp = data.daily.apparent_temperature_max[index];
+            const minApparentTemp = data.daily.apparent_temperature_min[index];
+
+            return {
+                date,
+                maxTemp: maxTemp ? Math.round(maxTemp * 10) / 10 : 0,
+                minTemp: minTemp ? Math.round(minTemp * 10) / 10 : 0,
+                meanTemp: maxTemp && minTemp ? Math.round(((maxTemp + minTemp) / 2) * 10) / 10 : 0,
+                maxApparentTemp: maxApparentTemp ? Math.round(maxApparentTemp * 10) / 10 : 0,
+                minApparentTemp: minApparentTemp ? Math.round(minApparentTemp * 10) / 10 : 0,
+                meanApparentTemp: maxApparentTemp && minApparentTemp ? Math.round(((maxApparentTemp + minApparentTemp) / 2) * 10) / 10 : 0,
+                precipitationSum: data.daily.precipitation_sum[index] || 0,
+                sunshineDuration: data.daily.sunshine_duration[index] ? Math.round(data.daily.sunshine_duration[index] / 3600 * 10) / 10 : 0,
+                windSpeedMax: data.daily.wind_speed_10m_max[index] || 0
+            };
+        });
+
+        return weatherDataArray;
+    };
+
+
     const handleSubmit = async () => {
         if (!validateForm()) return;
 
         setLoading(true);
-        setTimeout(() => {
-            const data = generateDummyData(formData.startDate, formData.endDate);
+        setErrors({});
+
+        try {
+            const data = await fetchWeatherData();
             setWeatherData(data);
             setCurrentPage(1);
+        } catch (err) {
+            setWeatherData([]);
+        } finally {
             setLoading(false);
-        }, 1000);
+        }
     };
 
     const totalPages = Math.ceil(weatherData.length / rowsPerPage);
@@ -107,7 +168,14 @@ const DashboardPage = () => {
                         <Input
                             label="Latitude"
                             value={formData.latitude}
-                            onChange={(value) => setFormData(prev => ({ ...prev, latitude: value }))}
+                            onChange={(value) => {
+                                if (value !== "") {
+                                    setErrors({ ...errors, latitude: '' });
+                                }
+
+                                setFormData(prev => ({ ...prev, latitude: value }))
+                            }
+                            }
                             placeholder="e.g., 52.52"
                             error={errors.latitude}
                             darkMode={darkMode}
@@ -115,7 +183,12 @@ const DashboardPage = () => {
                         <Input
                             label="Longitude"
                             value={formData.longitude}
-                            onChange={(value) => setFormData(prev => ({ ...prev, longitude: value }))}
+                            onChange={(value) => {
+                                if (value !== "") {
+                                    setErrors({ ...errors, longitude: '' });
+                                }
+                                setFormData(prev => ({ ...prev, longitude: value }))
+                            }}
                             placeholder="e.g., 13.41"
                             error={errors.longitude}
                             darkMode={darkMode}
@@ -123,7 +196,12 @@ const DashboardPage = () => {
                         <Input
                             label="Start Date"
                             value={formData.startDate}
-                            onChange={(value) => setFormData(prev => ({ ...prev, startDate: value }))}
+                            onChange={(value) => {
+                                if (value !== "") {
+                                    setErrors({ ...errors, startDate: '' });
+                                }
+                                setFormData(prev => ({ ...prev, startDate: value }))
+                            }}
                             type="date"
                             error={errors.startDate}
                             darkMode={darkMode}
@@ -131,7 +209,12 @@ const DashboardPage = () => {
                         <Input
                             label="End Date"
                             value={formData.endDate}
-                            onChange={(value) => setFormData(prev => ({ ...prev, endDate: value }))}
+                            onChange={(value) => {
+                                if (value !== "") {
+                                    setErrors({ ...errors, endDate: '' });
+                                }
+                                setFormData(prev => ({ ...prev, endDate: value }))
+                            }}
                             type="date"
                             error={errors.endDate}
                             darkMode={darkMode}
@@ -149,10 +232,8 @@ const DashboardPage = () => {
                     </div>
                 </div>
 
-                {/* Weather Data Display */}
                 {weatherData.length > 0 && (
                     <>
-                        {/* Charts */}
                         <div className={`rounded-lg shadow-sm p-6 ${darkMode ? 'bg-gray-800' : 'bg-white'}`}>
                             <div className="flex items-center space-x-2 mb-6">
                                 <Thermometer className={`h-5 w-5 ${darkMode ? 'text-red-400' : 'text-red-600'}`} />
@@ -193,7 +274,6 @@ const DashboardPage = () => {
                             </div>
                         </div>
 
-                        {/* Data Table */}
                         <div className={`rounded-lg shadow-sm p-6 ${darkMode ? 'bg-gray-800' : 'bg-white'}`}>
                             <div className="flex items-center justify-between mb-6">
                                 <div className="flex items-center space-x-2">
@@ -254,7 +334,6 @@ const DashboardPage = () => {
                                 </table>
                             </div>
 
-                            {/* Pagination */}
                             <div className="flex items-center justify-between mt-6">
                                 <p className={`text-sm ${darkMode ? 'text-gray-400' : 'text-gray-600'}`}>
                                     Showing {startIndex + 1}-{Math.min(startIndex + rowsPerPage, weatherData.length)} of {weatherData.length} entries
@@ -288,7 +367,6 @@ const DashboardPage = () => {
                     </>
                 )}
 
-                {/* Empty State */}
                 {weatherData.length === 0 && !loading && (
                     <div className={`rounded-lg shadow-sm p-12 text-center ${darkMode ? 'bg-gray-800' : 'bg-white'}`}>
                         <Cloud className={`h-16 w-16 mx-auto mb-4 ${darkMode ? 'text-gray-500' : 'text-gray-400'}`} />

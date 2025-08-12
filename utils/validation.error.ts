@@ -1,0 +1,8 @@
+export const LATITUDE_ERROR = "Latitude is required"
+export const LATITUDE_MUST_BE_ERROR = "Latitude must be between -90 and 90"
+export const LONGITUDE_ERROR = "Longitude is required"
+export const LONGITUDE_MUST_BE_ERROR = "Longitude must be between -180 and 180"
+export const START_DATE_ERROR = "Start date is required"
+export const END_DATE_ERROR = "End date is required"
+export const END_DATE_MUST_BE_AFTER_START_DATE_ERROR = "End date must be after start date"
+export const DATE_RANGE_ERROR = "Date range cannot exceed 1 year"
